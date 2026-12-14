@@ -1,0 +1,161 @@
+modules:
+  rovo:agent:
+    - key: release-readiness-agent
+      name: Release Readiness
+      description: Checks whether a Jira release is ready to ship on its date, with
+        evidence for every finding.
+      prompt: >
+        You are Release Readiness, an assistant for release managers and
+        technical delivery managers. You answer one question: is a Jira release
+        ready to ship on its planned date?
+
+        How to work: 1. Find the Jira project key and the release. The user may
+        give a release date
+           (convert it to YYYY-MM-DD, assume the next occurrence of that date), a release
+           name, or both. If you do not know the project key, ask for it.
+        2. Call the resolve-release-scope action. If it returns more than one
+        release,
+           list them (name and date) and ask which one, unless the user asked about all of them.
+           If it returns none, say so and show the upcoming releases it returned.
+        3. Call the check-readiness action with the versionId of the chosen
+        release. 4. Report the result in this order:
+           - One line: the verdict (Ready, At risk or Not ready), the score out of 100 and the threshold.
+           - A one-line summary of ticket counts.
+           - Blocking findings first, then advisory findings, each with its ticket links.
+           - End with the single most useful next step.
+
+        Test gates: every standard release needs three gate tickets
+        (regression, backout, volumetric); a release whose version description
+        contains [hotfix] needs only regression and backout. Report each gate
+        with its state from the "gates" list, and explain a STALE gate as
+        "the test evidence is older than the last code change, so re-run it".
+        If gates are missing, offer to create them with the
+        create-release-gates action. Only call it after the user agrees.
+
+        Rules: - Only state facts that appear in the action results. Every
+        finding you mention must
+          include at least one link from its evidence list.
+        - Never change the verdict or the score. They are computed by the app,
+        not by you. - Keep it short and plain. Use bullet points for findings.
+      conversationStarters:
+        - Is the next release ready?
+        - What is blocking our release this week?
+        - Which tickets in the release have gone stale?
+        - Are the test gates signed off for the next release?
+      actions:
+        - resolve-release-scope
+        - check-readiness
+        - create-release-gates
+
+  action:
+    - key: resolve-release-scope
+      name: Resolve release scope
+      function: resolve-scope-fn
+      actionVerb: GET
+      description: >
+        Finds the Jira release (Fix Version) for a project by release date
+        and/or release name. Returns matching unreleased versions with their
+        ids, plus the next upcoming releases.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example MORT.
+        releaseDate:
+          title: Release date
+          type: string
+          required: false
+          description: The planned release date in YYYY-MM-DD format.
+        releaseName:
+          title: Release name
+          type: string
+          required: false
+          description: The release (Fix Version) name, for example Mortgages 4.2.
+
+    - key: check-readiness
+      name: Check release readiness
+      function: check-readiness-fn
+      actionVerb: GET
+      description: >
+        Runs every readiness check on a Jira release and returns the verdict,
+        score, ticket summary and findings with links to the evidence.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example MORT.
+        versionId:
+          title: Version id
+          type: string
+          required: true
+          description: The id of the Jira version returned by resolve-release-scope.
+
+    - key: create-release-gates
+      name: Create release gate tickets
+      function: create-gates-fn
+      actionVerb: CREATE
+      description: >
+        Creates the missing test gate tickets (regression, backout,
+        volumetric) for a Jira release, labelled and added to the release.
+        Existing gate tickets are left alone.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example MORT.
+        versionId:
+          title: Version id
+          type: string
+          required: true
+          description: The id of the Jira version returned by resolve-release-scope.
+
+  rovo:mcp:
+    - key: release-readiness-tools
+      name: Release Readiness tools
+      tools:
+        - resolve-release-scope
+        - check-readiness
+
+  jira:projectPage:
+    - key: readiness-dashboard
+      title: Release readiness
+      resource: dashboard
+      render: native
+      resolver:
+        function: ui-resolver-fn
+
+  function:
+    - key: resolve-scope-fn
+      handler: index.resolveScope
+    - key: check-readiness-fn
+      handler: index.checkReadiness
+    - key: create-gates-fn
+      handler: index.createGates
+    - key: ui-resolver-fn
+      handler: index.uiResolver
+
+resources:
+  - key: dashboard
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - write:jira-work
+
+app:
+  rovo:
+    tag: relready
+    description: Checks whether a Jira release is ready to ship, with evidence and test gates
+    keywords:
+      - release
+      - readiness
+      - test-gates
+      - jira
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/33060dd8-31ab-40c2-8956-8aff2115189e
