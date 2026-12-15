@@ -1,6 +1,6 @@
 # Privacy policy: Release Readiness for Jira
 
-Last updated: 14 December 2026
+Last updated: 15 December 2026
 
 Release Readiness is a Forge app built for the Atlassian Codegeist 2026 hackathon by Nimit Sharma.
 
@@ -15,8 +15,14 @@ If a user confirms it, the app creates test gate work items in the user's Jira p
 
 ## What the app stores
 
-Nothing. The app has no database and stores no personal data. It does not copy, cache or keep Jira data
-after a request finishes.
+Only small readiness snapshots, in Atlassian's Forge storage: the release id and name, the verdict,
+the score, how many findings there were, and when the check ran. It stores no personal data, and it
+does not copy or keep the contents of work items.
+
+## Emails
+
+When a release's verdict gets worse, the app asks Jira to email the project lead and the watchers of
+one of the release's work items. Jira sends the email through its own notification service.
 
 ## Where data goes
 

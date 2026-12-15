@@ -7,13 +7,15 @@
     "test": "node --test test/*.test.js",
     "lint": "forge lint",
     "seed": "node scripts/seed-demo.mjs",
-    "demo": "bash scripts/demo.sh"
+    "demo": "bash scripts/demo.sh",
+    "demo:extra": "SEED_SCRIPT=seed-extra.mjs bash scripts/demo.sh"
   },
   "dependencies": {
     "@forge/api": "^8.5.1",
     "@forge/bridge": "^7.4.0",
     "@forge/react": "^12.6.0",
     "@forge/resolver": "^2.0.2",
-    "react": "^18.3.1"
+    "react": "^18.3.1",
+    "@forge/kvs": "^2.1.4"
   }
 }

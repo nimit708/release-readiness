@@ -5,11 +5,17 @@ A Forge app that answers one question with evidence: **is this release ready to 
 - **Rovo agent** "Release Readiness": ask *"Is Mortgages 4.2 ready for 15 Dec?"* in Rovo chat.
 - **Jira project page** "Release readiness": pick a release, click *Check readiness*.
 - **MCP tools**: the same checks, exposed to other agents through `rovo:mcp`.
+- **Upcoming releases overview**: every unreleased version in the project, worst verdict first
+  (button on the page, or ask Rovo *"Which of our upcoming releases are at risk?"*).
+- **Slip alerts**: when a release drops to a worse verdict (Ready to At risk, or anything to Not ready),
+  the project lead and the ticket's watchers get an email through Jira's own notifications.
+- **Readiness trend**: one snapshot per release per day, shown as a line chart on the page.
+  Checked releases are re-checked every hour, so the trend fills in on its own.
 
 The verdict (Ready, At risk, Not ready) and the score are computed in code, never by the LLM.
 Rovo only explains the findings, and every finding links to its Jira ticket.
 
-## What it checks today (day 1 build)
+## What it checks
 
 | Check | Type | Penalty |
 | --- | --- | --- |
@@ -40,7 +46,14 @@ A gate passes when all of these are true:
 Until PR data is wired in, "last code change" is the latest time a non-gate ticket in the release moved to Done.
 Missing gate tickets can be created from the dashboard button or by asking the agent; Rovo asks you to confirm first.
 
-Coming next: PRs and deployments from the Teamwork Graph, JSM change request, and email notifications.
+### History, alerts and trend
+
+Every check (from Rovo, the page, the overview or the hourly re-check) stores a small snapshot in
+Forge storage: release id and name, verdict, score, finding counts and time. No personal data.
+If the verdict is worse than at the last check, an email goes out once per release per day through
+Jira's notify API, attached to the first blocking ticket. Released versions stop being re-checked.
+
+Coming next: PRs and deployments from the Teamwork Graph, and a change request (JSM, then ServiceNow).
 
 ## Deploy it (about 10 minutes)
 
@@ -82,6 +95,18 @@ export PROJECT_KEY=<your project key>
 npm run seed
 ```
 
+Then add owners and two more releases for the overview (a Ready hotfix and an At risk release):
+
+```bash
+npm run demo:extra
+```
+
+`npm run demo` and `npm run demo:extra` ask for your email and API token on screen and don't save them.
+Set `JIRA_SITE=https://<site>.atlassian.net` in front of either to target another site.
+
+**Slip demo:** check *Mortgages 4.2.1* (Ready), move its regression gate back to In Progress,
+then check again. The page shows the slip and an email goes out.
+
 The ticket "Valuation callback retries on timeout" is meant to be left alone. After 2 working days it
 shows up as stale, which is useful for the demo video.
 
@@ -107,10 +132,12 @@ npm test
 ```
 manifest.yml              Forge modules: Rovo agent, actions, MCP, Jira project page
 src/index.js              Action handlers and dashboard resolver
-src/core/readiness.js     Fetches Jira data and runs the engine
-src/jira/client.js        Jira REST calls (run as the signed-in user)
-src/engine/               Pure logic: scope, ticket classes, stale detection, scoring
+src/core/readiness.js     Fetches Jira data and runs the engine; overview of upcoming releases
+src/core/history.js       Snapshots, slip alerts and the hourly re-check (Forge storage)
+src/jira/client.js        Jira REST calls (as the signed-in user; as the app for the hourly re-check)
+src/engine/               Pure logic: scope, ticket classes, stale detection, gates, scoring, history
 src/frontend/index.jsx    Dashboard (UI Kit)
 scripts/seed-demo.mjs     Demo data
+scripts/seed-extra.mjs    Owners plus two more demo releases
 test/                     Unit tests for the engine
 ```

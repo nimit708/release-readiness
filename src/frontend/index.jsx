@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage,
+  Box, Button, DynamicTable, Heading, Inline, LineChart, Link, Lozenge, SectionMessage,
   Select, Spinner, Stack, Text, xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -77,6 +77,87 @@ function Gates({ report, onCreate, creating }) {
   );
 }
 
+function Overview({ overview, loading, onRun, onOpen }) {
+  const head = {
+    cells: [
+      { key: 'release', content: 'Release' },
+      { key: 'date', content: 'Date' },
+      { key: 'verdict', content: 'Verdict' },
+      { key: 'score', content: 'Score' },
+      { key: 'progress', content: 'Done' },
+      { key: 'findings', content: 'Blocking / advisory' },
+      { key: 'top', content: 'Top issue' },
+      { key: 'open', content: '' },
+    ],
+  };
+  const rows = (overview?.releases || []).map((r) => {
+    const v = VERDICT[r.verdict];
+    const moved = r.slipped && r.previousVerdict ? ` (was ${VERDICT[r.previousVerdict]?.label || r.previousVerdict})` : '';
+    return {
+      key: r.versionId,
+      cells: [
+        { key: 'release', content: <Link href={r.url} openNewTab>{r.name}</Link> },
+        { key: 'date', content: r.releaseDate ? `${r.releaseDate} (${r.daysToRelease}d)` : 'No date' },
+        { key: 'verdict', content: <Inline space="space.050" alignBlock="center"><Lozenge appearance={v.appearance} isBold>{v.label}</Lozenge><Text>{moved}</Text></Inline> },
+        { key: 'score', content: String(r.score) },
+        { key: 'progress', content: `${r.done}/${r.total}` },
+        { key: 'findings', content: `${r.blocking} / ${r.advisory}` },
+        { key: 'top', content: r.topIssue ? (r.topLink ? <Link href={r.topLink} openNewTab>{r.topIssue}</Link> : r.topIssue) : 'None' },
+        { key: 'open', content: <Button appearance="subtle" onClick={() => onOpen(r.versionId)}>Details</Button> },
+      ],
+    };
+  });
+  const c = overview?.counts;
+  return (
+    <Stack space="space.100">
+      <Inline space="space.150" alignBlock="center">
+        <Heading size="small">Upcoming releases</Heading>
+        <Button onClick={onRun} isDisabled={loading}>{overview ? 'Re-check all' : 'Check all upcoming releases'}</Button>
+        {loading ? <Spinner size="small" label="Checking releases" /> : null}
+      </Inline>
+      {c ? <Text>{`${c.notReady} not ready · ${c.atRisk} at risk · ${c.ready} ready`}</Text> : null}
+      {overview ? <DynamicTable head={head} rows={rows} emptyView="No upcoming releases with a date" /> : null}
+      {overview?.errors?.map((e) => <Text key={e.versionId}>{`${e.name}: ${e.error}`}</Text>)}
+    </Stack>
+  );
+}
+
+function History({ history }) {
+  if (!history) return null;
+  const blocks = [];
+  if (history.slipped && history.previous) {
+    const from = VERDICT[history.previous.verdict]?.label || history.previous.verdict;
+    const alert = history.alert?.sent
+      ? `Email sent to the ${history.alert.to} (about ${history.alert.issueKey}).`
+      : history.alert?.reason ? `No email sent: ${history.alert.reason}.` : '';
+    blocks.push(
+      <SectionMessage key="slip" appearance="warning" title={`Slipped: was ${from} (score ${history.previous.score}) at the last check`}>
+        <Text>{alert}</Text>
+      </SectionMessage>,
+    );
+  } else if (history.previous) {
+    const from = VERDICT[history.previous.verdict]?.label || history.previous.verdict;
+    blocks.push(<Text key="prev">{`Last check: ${from}, score ${history.previous.score} (${history.previous.at.slice(0, 16).replace('T', ' ')} UTC)`}</Text>);
+  }
+  if (history.trend?.length >= 2) {
+    blocks.push(
+      <LineChart
+        key="trend"
+        data={history.trend}
+        xAccessor="day"
+        yAccessor="score"
+        height={240}
+        title="Readiness score by day"
+        subtitle={history.trendSummary || undefined}
+      />,
+    );
+  } else {
+    blocks.push(<Text key="trend-note">The readiness trend fills in as this release is checked on more days. It is re-checked every hour.</Text>);
+  }
+  if (history.error) blocks.push(<Text key="err">{history.error}</Text>);
+  return <Stack space="space.100">{blocks}</Stack>;
+}
+
 function releaseLabel(r) {
   return r.releaseDate ? `${r.name} (${r.releaseDate})` : r.name;
 }
@@ -100,7 +181,7 @@ function Findings({ report }) {
         <SectionMessage
           key={f.check}
           appearance={f.type === 'BLOCKING' ? 'error' : 'warning'}
-          title={`${f.type === 'BLOCKING' ? 'Blocking' : `Advisory, -${f.penalty} points`}: ${f.message}`}
+          title={`${f.type === 'BLOCKING' ? 'Blocking' : 'Advisory'}, -${f.penalty} points: ${f.message}`}
         >
           <Stack space="space.050">
             {f.evidence.map((e) => (
@@ -149,6 +230,8 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [overview, setOverview] = useState(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
 
   useEffect(() => {
     invoke('getReleases')
@@ -159,17 +242,37 @@ function App() {
       .catch((e) => setError(e.message || String(e)));
   }, []);
 
-  const runCheck = async () => {
-    if (!selected) return;
+  const runCheck = async (versionId) => {
+    const id = versionId || selected?.id;
+    if (!id) return;
     setLoading(true);
     setError(null);
     try {
-      setReport(await invoke('checkReadiness', { versionId: selected.id }));
+      setReport(await invoke('checkReadiness', { versionId: id }));
     } catch (e) {
       setError(e.message || String(e));
     } finally {
       setLoading(false);
     }
+  };
+
+  const runOverview = async () => {
+    setOverviewLoading(true);
+    setError(null);
+    try {
+      setOverview(await invoke('checkUpcoming'));
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      setOverviewLoading(false);
+    }
+  };
+
+  const openRelease = (versionId) => {
+    const r = releases.find((x) => x.id === versionId);
+    if (r) setSelected(r);
+    setReport(null);
+    runCheck(versionId);
   };
 
   const createGates = async () => {
@@ -196,6 +299,8 @@ function App() {
 
   return (
     <Stack space="space.300">
+      <Overview overview={overview} loading={overviewLoading} onRun={runOverview} onOpen={openRelease} />
+      <Heading size="small">Release details</Heading>
       <Inline space="space.200" alignBlock="center">
         <Box xcss={selectBox}>
           <Select
@@ -204,7 +309,7 @@ function App() {
             onChange={(opt) => { setSelected(releases.find((r) => r.id === opt.value)); setReport(null); }}
           />
         </Box>
-        <Button appearance="primary" onClick={runCheck} isDisabled={loading}>Check readiness</Button>
+        <Button appearance="primary" onClick={() => runCheck()} isDisabled={loading}>Check readiness</Button>
         {loading ? <Spinner size="small" label="Checking" /> : null}
       </Inline>
 
@@ -221,6 +326,7 @@ function App() {
               : 'No release date set'}
           </Text>
           <Summary report={report} />
+          <History history={report.history} />
           <Findings report={report} />
           <Gates report={report} onCreate={createGates} creating={creating} />
           {report.notYetChecked?.length ? (

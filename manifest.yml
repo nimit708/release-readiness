@@ -32,6 +32,17 @@ modules:
         If gates are missing, offer to create them with the
         create-release-gates action. Only call it after the user agrees.
 
+        Several releases: if the user asks about all upcoming releases, this
+        month's releases, or which release is most at risk, call the
+        check-upcoming-releases action and answer with one line per release
+        (name, date, verdict, score, top issue), worst first.
+
+        History: check-readiness returns a "history" object. If
+        history.previous exists and the verdict changed, say so in one line
+        (for example "Down from Ready yesterday"). If history.trendSummary is
+        present, include it. If history.alert.sent is true, say that people
+        were emailed about the slip.
+
         Rules: - Only state facts that appear in the action results. Every
         finding you mention must
           include at least one link from its evidence list.
@@ -42,9 +53,11 @@ modules:
         - What is blocking our release this week?
         - Which tickets in the release have gone stale?
         - Are the test gates signed off for the next release?
+        - Which of our upcoming releases are at risk?
       actions:
         - resolve-release-scope
         - check-readiness
+        - check-upcoming-releases
         - create-release-gates
 
   action:
@@ -92,6 +105,21 @@ modules:
           required: true
           description: The id of the Jira version returned by resolve-release-scope.
 
+    - key: check-upcoming-releases
+      name: Check all upcoming releases
+      function: check-upcoming-fn
+      actionVerb: GET
+      description: >
+        Checks every upcoming (unreleased) release in a Jira project and
+        returns one row per release with its verdict, score, number of
+        blocking and advisory findings and the top issue, worst first.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: The Jira project key, for example MORT.
+
     - key: create-release-gates
       name: Create release gate tickets
       function: create-gates-fn
@@ -118,6 +146,7 @@ modules:
       tools:
         - resolve-release-scope
         - check-readiness
+        - check-upcoming-releases
 
   jira:projectPage:
     - key: readiness-dashboard
@@ -127,13 +156,22 @@ modules:
       resolver:
         function: ui-resolver-fn
 
+  scheduledTrigger:
+    - key: hourly-recheck
+      function: recheck-fn
+      interval: hour
+
   function:
     - key: resolve-scope-fn
       handler: index.resolveScope
     - key: check-readiness-fn
       handler: index.checkReadiness
+    - key: check-upcoming-fn
+      handler: index.checkUpcoming
     - key: create-gates-fn
       handler: index.createGates
+    - key: recheck-fn
+      handler: index.scheduledRecheck
     - key: ui-resolver-fn
       handler: index.uiResolver
 
@@ -146,6 +184,8 @@ permissions:
     - read:jira-work
     - read:jira-user
     - write:jira-work
+    - send:notification:jira
+    - storage:app
 
 app:
   rovo:

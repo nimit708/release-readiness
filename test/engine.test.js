@@ -213,3 +213,14 @@ test('report: gates are scored and kept out of the ticket counts', () => {
   assert.equal(report.findings[0].check, 'GATE_EVIDENCE_STALE');
   assert.equal(report.findings[0].evidence[0].url, `${BASE}/browse/G-1`);
 });
+
+test('blocking findings cost points too, so Not ready never shows a high score', async () => {
+  const { score } = await import('../src/engine/score.js');
+  const r = score([
+    { check: 'GATE_NOT_DONE', evidence: [{ label: 'G-1', url: 'u' }] },
+    { check: 'TICKET_NOT_DONE', evidence: [{ label: 'T-1', url: 'u' }] },
+  ]);
+  assert.equal(r.verdict, 'NOT_READY');
+  assert.equal(r.score, 70);
+  assert.equal(r.findings[0].penalty, 25);
+});

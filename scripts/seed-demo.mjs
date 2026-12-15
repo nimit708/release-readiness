@@ -89,6 +89,8 @@ async function getOrCreateProject() {
 
 async function main() {
   const project = await getOrCreateProject();
+  const me = await jira('GET', '/rest/api/3/myself');
+  const owner = { accountId: me.accountId };
   const types = (project.issueTypes || []).filter((t) => !t.subtask).map((t) => t.name);
   const pick = (...names) => names.find((n) => types.includes(n)) || types.find((t) => t !== 'Epic') || types[0];
   const storyType = pick('Story', 'Task');
@@ -132,6 +134,7 @@ async function main() {
       description: doc(t.note ? `Seeded demo ticket (${t.note}).` : 'Seeded demo ticket.'),
       ...(t.outOfRelease ? {} : { fixVersions: [{ id: String(version.id) }] }),
       ...(t.due ? { duedate: t.due } : {}),
+      assignee: owner,
     };
     if (t.priority) fields.priority = { name: t.priority };
     let issue;
@@ -168,7 +171,7 @@ async function main() {
   const gateTicket = async (label, summary) => {
     const issue = await jira('POST', '/rest/api/3/issue', { fields: {
       project: { key: PROJECT_KEY }, summary, issuetype: { name: taskType }, labels: [label, 'release-gate'],
-      fixVersions: [{ id: String(version.id) }], description: doc('Seeded release gate.'),
+      fixVersions: [{ id: String(version.id) }], description: doc('Seeded release gate.'), assignee: owner,
     } });
     return issue.key;
   };
@@ -183,7 +186,7 @@ async function main() {
   await sleep(2000);
   const late = await jira('POST', '/rest/api/3/issue', { fields: {
     project: { key: PROJECT_KEY }, summary: 'Fix rounding in affordability bands (merged after regression)', issuetype: { name: taskType },
-    fixVersions: [{ id: String(version.id) }], description: doc('Seeded demo ticket: a code change that lands after the regression run.'),
+    fixVersions: [{ id: String(version.id) }], assignee: owner, description: doc('Seeded demo ticket: a code change that lands after the regression run.'),
   } });
   await transitionTo(late.key, 'done');
   console.log(`  ${late.key}  done          Late code change after regression`);

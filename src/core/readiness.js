@@ -8,6 +8,8 @@ import { resolveScope, openVersions } from '../engine/scope.js';
 import { normaliseIssue, lastStatusChange } from '../engine/tickets.js';
 import { buildReport } from '../engine/report.js';
 import { toDay } from '../engine/dates.js';
+import { overviewRow, sortOverview } from '../engine/history.js';
+import { recordCheck } from './history.js';
 
 export function cleanProjectKey(value) {
   const key = String(value || '').trim().toUpperCase();
@@ -91,6 +93,7 @@ export async function checkRelease({ projectKey, versionId }) {
       name: version.name,
       description: version.description || '',
       releaseDate: version.releaseDate ? toDay(version.releaseDate) : null,
+      released: Boolean(version.released),
       url: `${baseUrl}/projects/${key}/versions/${id}`,
     },
     issues,
@@ -153,4 +156,43 @@ export async function createReleaseGates({ projectKey, versionId }) {
     created,
     message: created.length ? `Created ${created.length} gate ticket(s).` : 'All required gate tickets already exist.',
   };
+}
+
+/** Runs a check and records it: daily snapshot, slip alert, trend. Used by the agent and the page. */
+export async function checkAndRecord({ projectKey, versionId }) {
+  const report = await checkRelease({ projectKey, versionId });
+  const history = await recordCheck(cleanProjectKey(projectKey), report);
+  return { ...report, history };
+}
+
+/**
+ * Checks every upcoming (unreleased) release in a project, soonest first, up to `limit`.
+ * Returns one row per release, worst verdict first.
+ */
+export async function checkUpcomingReleases({ projectKey, limit = 5 }) {
+  const key = cleanProjectKey(projectKey);
+  const today = toDay(new Date());
+  const versions = openVersions(await getProjectVersions(key))
+    .filter((v) => !v.releaseDate || v.releaseDate >= today)
+    .slice(0, Math.max(1, Math.min(Number(limit) || 5, 8)));
+  const rows = [];
+  const errors = [];
+  // Two at a time: fast enough for Forge's time limit, gentle enough on Jira's rate limits.
+  await mapLimit(versions, 2, async (v) => {
+    try {
+      const report = await checkRelease({ projectKey: key, versionId: v.id });
+      const history = await recordCheck(key, report);
+      rows.push({ ...overviewRow(report), previousVerdict: history.previous?.verdict || null, slipped: history.slipped });
+    } catch (e) {
+      errors.push({ versionId: v.id, name: v.name, error: e.message });
+    }
+  });
+  const sorted = sortOverview(rows);
+  const counts = { ready: 0, atRisk: 0, notReady: 0 };
+  for (const r of sorted) {
+    if (r.verdict === 'READY') counts.ready += 1;
+    else if (r.verdict === 'AT_RISK') counts.atRisk += 1;
+    else counts.notReady += 1;
+  }
+  return { projectKey: key, checkedAt: new Date().toISOString(), counts, releases: sorted, errors };
 }

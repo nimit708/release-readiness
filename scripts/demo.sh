@@ -12,4 +12,4 @@ read -r -s -p "API token (input hidden): " JIRA_API_TOKEN
 echo
 export JIRA_EMAIL JIRA_API_TOKEN
 
-node scripts/seed-demo.mjs
+node "scripts/${SEED_SCRIPT:-seed-demo.mjs}"
